@@ -24,16 +24,23 @@ screen = pygame.display.set_mode((WIDTH, HEIGHT))
 pygame.display.set_caption("Worm's Garden 3D - Milestone 6")
 
 clock = pygame.time.Clock()
-font = pygame.font.SysFont("Arial", 22)
+font = pygame.font.SysFont("Arial", 16)
 
-renderer = Renderer(WIDTH, HEIGHT)
+RENDER_WIDTH = 640      
+RENDER_HEIGHT = 440
+
+renderer = Renderer(RENDER_WIDTH, RENDER_HEIGHT)
+
+render_surface = pygame.Surface(
+    (RENDER_WIDTH, RENDER_HEIGHT)
+)
 
 WHITE = (235, 235, 235)
 BACKGROUND = (135, 194, 237)
 
 # 1. Maze settings
-COLS = 10
-ROWS = 10
+COLS = 23
+ROWS = 15
 
 maze = generate_maze(COLS, ROWS, seed=42)
 wall_models = build_wall_models(maze)
@@ -205,7 +212,13 @@ while running:
     )
 
     # 9. Display framebuffer
-    renderer.present(screen)
+    renderer.present(render_surface)
+
+    pygame.transform.scale(
+        render_surface,
+        (WIDTH, HEIGHT),
+        screen
+    )
 
     # 10. HUD
     labels = [
@@ -222,15 +235,15 @@ while running:
     ]
 
     # Dark background behind HUD
-    overlay = pygame.Surface((550, 300), pygame.SRCALPHA)
-    overlay.fill((20, 25, 30, 190))
+    overlay = pygame.Surface((400, 250), pygame.SRCALPHA)
+    overlay.fill((20, 25, 30, 150))
     screen.blit(overlay, (10, 10))
 
     for i, label in enumerate(labels):
 
         text = font.render(label, True, WHITE)
 
-        screen.blit(text, (20, 20 + i * 28))
+        screen.blit(text, (20, 20 + i * 19))
 
     pygame.display.flip()
 

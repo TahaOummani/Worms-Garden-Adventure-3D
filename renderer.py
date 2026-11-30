@@ -51,7 +51,9 @@ class Renderer:
 
         # Depth buffer
         self.zbuffer = np.full(
-            (height, width), np.inf
+            (height, width),
+            np.inf,
+            dtype=np.float32
         )
 
     # Reset buffers before every frame
@@ -106,10 +108,13 @@ class Renderer:
             return
 
         # Generate pixel coordinates
-        X, Y = np.meshgrid(
-            np.arange(xmin, xmax + 1) + 0.5,
-            np.arange(ymin, ymax + 1) + 0.5
-        )
+        X = np.arange(
+            xmin, xmax + 1, dtype=np.float32
+        )[None, :] + 0.5
+
+        Y = np.arange(
+            ymin, ymax + 1, dtype=np.float32
+        )[:, None] + 0.5
 
         # Barycentric coordinates
         wa = self.edge(b, c, X, Y) / area
@@ -160,12 +165,16 @@ class Renderer:
 
     # 6. Render a complete mesh
     
+    
     def draw_mesh(
         self, vertices, triangles,
         model, view, projection,
         colors, perspective=True
     ):
 
+        triangles = np.asarray(triangles)
+
+        # 1. Transform all vertices together
         homogeneous = np.column_stack(
             (vertices, np.ones(len(vertices)))
         )
@@ -174,25 +183,20 @@ class Renderer:
             view @ model @ homogeneous.T
         ).T[:, :3]
 
-        # Get all triangles at once
-        all_triangles = camera_vertices[
-            np.asarray(triangles)
-        ]
+        all_triangles = camera_vertices[triangles]
 
         a = all_triangles[:, 0]
         b = all_triangles[:, 1]
         c = all_triangles[:, 2]
 
-        # Vectorized normal calculation
+        # 2. Back-face culling
         normals = np.cross(b - a, c - a)
 
-        # Vectorized back-face culling
         if perspective:
             facing = np.sum(normals * (-a), axis=1)
         else:
             facing = -normals[:, 2]
 
-        # Reject triangles completely behind the camera
         in_front = np.any(
             all_triangles[:, :, 2] >= NEAR,
             axis=1
@@ -202,28 +206,73 @@ class Renderer:
             (facing > 0) & in_front
         )
 
+        # 3. Batch projection
+        camera_h = np.column_stack(
+            (camera_vertices, np.ones(len(camera_vertices)))
+        )
+
+        clip = (projection @ camera_h.T).T
+
+        projected = np.zeros_like(camera_vertices)
+
+        valid = camera_vertices[:, 2] >= NEAR
+
+        ndc = clip[valid, :2] / clip[valid, 3:4]
+
+        projected[valid, 0] = (
+            (ndc[:, 0] + 1) * self.width / 2
+        )
+
+        projected[valid, 1] = (
+            (1 - ndc[:, 1]) * self.height / 2
+        )
+
+        projected[:, 2] = camera_vertices[:, 2]
+
+        # 4. Render visible triangles
         for i in visible_indices:
 
-            triangle = all_triangles[i]
+            indices = triangles[i]
 
-            # Avoid clipping when unnecessary
-            if np.all(triangle[:, 2] >= NEAR):
-                clipped = [triangle]
-            else:
-                clipped = clip_triangle_near(triangle)
+            if np.all(valid[indices]):
 
-            for tri in clipped:
+                tri = projected[indices]
 
-                projected = [
-                    self.project_vertex(v, projection)
-                    for v in tri
-                ]
+                # Reject triangles outside the screen
+                if (
+                    np.all(tri[:, 0] < 0)
+                    or np.all(tri[:, 0] >= self.width)
+                    or np.all(tri[:, 1] < 0)
+                    or np.all(tri[:, 1] >= self.height)
+                ):
+                    continue
 
                 self.rasterize(
-                    projected,
+                    tri,
                     colors[i],
                     perspective
                 )
+
+            else:
+
+                # Clip triangles crossing the near plane
+                clipped = clip_triangle_near(
+                    all_triangles[i]
+                )
+
+                for tri in clipped:
+
+                    points = [
+                        self.project_vertex(v, projection)
+                        for v in tri
+                    ]
+
+                    self.rasterize(
+                        points,
+                        colors[i],
+                        perspective
+                    )
+
 
     # 7. Display the framebuffer in Pygame
     def present(self, screen):

@@ -59,7 +59,6 @@ def generate_maze(cols=3, rows=3, seed=42):
                 and 0 <= ny < rows
                 and not maze[ny][nx]["visited"]
             ):
-
                 neighbors.append(
                     (nx, ny, direction, opposite)
                 )
@@ -78,7 +77,6 @@ def generate_maze(cols=3, rows=3, seed=42):
             stack.append((nx, ny))
 
         else:
-
             stack.pop()
 
     # Entrance and exit
@@ -88,7 +86,7 @@ def generate_maze(cols=3, rows=3, seed=42):
     return maze
 
 
-# 2. Convert wall flags into 3D boxes
+# 2. Convert wall flags into individual 3D boxes
 def wall_box(col, row, direction):
 
     x = col * CELL
@@ -98,28 +96,24 @@ def wall_box(col, row, direction):
     t = WALL_WIDTH
 
     if direction == "N":
-
         return (
             (x + CELL / 2, h / 2, z),
             (CELL, h, t)
         )
 
     if direction == "S":
-
         return (
             (x + CELL / 2, h / 2, z + CELL),
             (CELL, h, t)
         )
 
     if direction == "W":
-
         return (
             (x, h / 2, z + CELL / 2),
             (t, h, CELL)
         )
 
     if direction == "E":
-
         return (
             (x + CELL, h / 2, z + CELL / 2),
             (t, h, CELL)
@@ -128,7 +122,7 @@ def wall_box(col, row, direction):
     raise ValueError("Unknown wall direction")
 
 
-# 3. Collect walls without duplicates
+# 3. Individual walls for collision detection
 def build_wall_boxes(maze):
 
     rows = len(maze)
@@ -153,22 +147,98 @@ def build_wall_boxes(maze):
             for direction in directions:
 
                 if walls[direction]:
-
-                    center, size = wall_box(
-                        col, row, direction
+                    boxes.append(
+                        wall_box(col, row, direction)
                     )
-
-                    boxes.append((center, size))
 
     return boxes
 
 
-# 4. Create wall transformation matrices
+# 4. Find continuous wall segments
+def continuous_runs(flags):
+
+    start = None
+
+    for i, exists in enumerate(list(flags) + [False]):
+
+        if exists and start is None:
+            start = i
+
+        elif not exists and start is not None:
+
+            yield start, i
+
+            start = None
+
+
+# 5. Merge continuous walls into larger boxes
+def build_merged_wall_boxes(maze):
+
+    rows = len(maze)
+    cols = len(maze[0])
+
+    h = WALL_HEIGHT
+    t = WALL_WIDTH
+
+    boxes = []
+
+    # Horizontal walls along the X axis
+    for row in range(rows + 1):
+
+        flags = [
+            maze[row][col]["walls"]["N"]
+            if row < rows
+            else maze[rows - 1][col]["walls"]["S"]
+            for col in range(cols)
+        ]
+
+        for start, end in continuous_runs(flags):
+
+            length = (end - start) * CELL
+
+            center = (
+                (start + end) * CELL / 2,
+                h / 2,
+                row * CELL
+            )
+
+            size = (length, h, t)
+
+            boxes.append((center, size))
+
+    # Vertical walls along the Z axis
+    for col in range(cols + 1):
+
+        flags = [
+            maze[row][col]["walls"]["W"]
+            if col < cols
+            else maze[row][cols - 1]["walls"]["E"]
+            for row in range(rows)
+        ]
+
+        for start, end in continuous_runs(flags):
+
+            length = (end - start) * CELL
+
+            center = (
+                col * CELL,
+                h / 2,
+                (start + end) * CELL / 2
+            )
+
+            size = (t, h, length)
+
+            boxes.append((center, size))
+
+    return boxes
+
+
+# 6. Create optimized wall transformation matrices
 def build_wall_models(maze):
 
     models = []
 
-    for center, size in build_wall_boxes(maze):
+    for center, size in build_merged_wall_boxes(maze):
 
         model = translation(*center) @ scale(*size)
 
@@ -177,20 +247,50 @@ def build_wall_models(maze):
     return models
 
 
-# 5. Numerical tests
+# 7. Build a single optimized maze mesh
+def build_maze_mesh(maze):
+
+    from geometry import CUBE_VERTICES, CUBE_TRIANGLES
+
+    vertices = []
+    triangles = []
+
+    homogeneous = np.column_stack(
+        (CUBE_VERTICES, np.ones(len(CUBE_VERTICES)))
+    )
+
+    for model in build_wall_models(maze):
+
+        offset = len(vertices)
+
+        transformed = (model @ homogeneous.T).T[:, :3]
+
+        vertices.extend(transformed)
+
+        triangles.extend(
+            np.asarray(CUBE_TRIANGLES) + offset
+        )
+
+    return (
+        np.asarray(vertices, dtype=float),
+        np.asarray(triangles, dtype=int)
+    )
+
+
+# 8. Numerical tests
 if __name__ == "__main__":
 
-    COLS = 3
-    ROWS = 3
+    COLS = 23
+    ROWS = 15
 
-    maze = generate_maze(COLS, ROWS)
+    maze = generate_maze(COLS, ROWS, seed=42)
 
-    boxes = build_wall_boxes(maze)
+    original_boxes = build_wall_boxes(maze)
+    merged_boxes = build_merged_wall_boxes(maze)
+
     models = build_wall_models(maze)
 
-    print("Maze size:", COLS, "x", ROWS)
-    print("Total cells:", COLS * ROWS)
-    print("Total walls:", len(boxes))
+    vertices, triangles = build_maze_mesh(maze)
 
     # Every cell must be visited
     assert all(
@@ -199,7 +299,7 @@ if __name__ == "__main__":
         for cell in row
     )
 
-    # Entrance and exit must be open
+    # Entrance and exit must remain open
     assert not maze[ROWS // 2][0]["walls"]["W"]
     assert not maze[ROWS // 2][-1]["walls"]["E"]
 
@@ -218,13 +318,44 @@ if __name__ == "__main__":
                 assert walls["S"] == \
                     maze[row + 1][col]["walls"]["N"]
 
-    # Perfect maze wall count with two entrances
-    assert len(boxes) == COLS * ROWS + COLS + ROWS - 1
+    # Original wall count
+    assert len(original_boxes) == \
+        COLS * ROWS + COLS + ROWS - 1
 
-    assert len(models) == len(boxes)
+    # Check that merging preserves total wall length
+    original_length = sum(
+        max(size[0], size[2])
+        for center, size in original_boxes
+    )
+
+    merged_length = sum(
+        max(size[0], size[2])
+        for center, size in merged_boxes
+    )
+
+    assert np.isclose(original_length, merged_length)
+
+    assert len(merged_boxes) <= len(original_boxes)
+    assert len(models) == len(merged_boxes)
+    assert len(triangles) == len(merged_boxes) * 12
+
+    original_triangles = len(original_boxes) * 12
+    optimized_triangles = len(triangles)
+
+    reduction = 100 * (
+        1 - optimized_triangles / original_triangles
+    )
+
+    print("Maze size:", COLS, "x", ROWS)
+    print("Total cells:", COLS * ROWS)
+    print("Original walls:", len(original_boxes))
+    print("Merged walls:", len(merged_boxes))
+    print("Original triangles:", original_triangles)
+    print("Optimized triangles:", optimized_triangles)
+    print(f"Triangle reduction: {reduction:.2f}%")
 
     print("All cells visited")
     print("Entrance and exit verified")
     print("Wall consistency test PASSED")
-    print("Wall geometry test PASSED")
+    print("Wall merging test PASSED")
     print("Maze generation tests PASSED")
