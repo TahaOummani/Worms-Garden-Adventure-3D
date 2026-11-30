@@ -159,6 +159,7 @@ class Renderer:
         cregion[mask] = color
 
     # 6. Render a complete mesh
+    
     def draw_mesh(
         self, vertices, triangles,
         model, view, projection,
@@ -173,11 +174,43 @@ class Renderer:
             view @ model @ homogeneous.T
         ).T[:, :3]
 
-        for i, indices in enumerate(triangles):
+        # Get all triangles at once
+        all_triangles = camera_vertices[
+            np.asarray(triangles)
+        ]
 
-            triangle = camera_vertices[indices]
+        a = all_triangles[:, 0]
+        b = all_triangles[:, 1]
+        c = all_triangles[:, 2]
 
-            clipped = clip_triangle_near(triangle)
+        # Vectorized normal calculation
+        normals = np.cross(b - a, c - a)
+
+        # Vectorized back-face culling
+        if perspective:
+            facing = np.sum(normals * (-a), axis=1)
+        else:
+            facing = -normals[:, 2]
+
+        # Reject triangles completely behind the camera
+        in_front = np.any(
+            all_triangles[:, :, 2] >= NEAR,
+            axis=1
+        )
+
+        visible_indices = np.flatnonzero(
+            (facing > 0) & in_front
+        )
+
+        for i in visible_indices:
+
+            triangle = all_triangles[i]
+
+            # Avoid clipping when unnecessary
+            if np.all(triangle[:, 2] >= NEAR):
+                clipped = [triangle]
+            else:
+                clipped = clip_triangle_near(triangle)
 
             for tri in clipped:
 

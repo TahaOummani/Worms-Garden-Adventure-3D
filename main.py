@@ -4,7 +4,8 @@ import numpy as np
 import math
 
 from geometry import CUBE_VERTICES, CUBE_TRIANGLES
-from transforms import translation, rotation_y, scale
+from transforms import CELL
+from maze import ( generate_maze, build_wall_models, build_maze_mesh)
 
 from camera import (
     view_matrix,
@@ -14,12 +15,13 @@ from camera import (
 
 from renderer import Renderer
 
+
 pygame.init()
 
-WIDTH, HEIGHT = 1100, 750
+WIDTH, HEIGHT = 800, 550
 
 screen = pygame.display.set_mode((WIDTH, HEIGHT))
-pygame.display.set_caption("Worm's Garden 3D - Milestone 5")
+pygame.display.set_caption("Worm's Garden 3D - Milestone 6")
 
 clock = pygame.time.Clock()
 font = pygame.font.SysFont("Arial", 22)
@@ -27,33 +29,48 @@ font = pygame.font.SysFont("Arial", 22)
 renderer = Renderer(WIDTH, HEIGHT)
 
 WHITE = (235, 235, 235)
+BACKGROUND = (135, 194, 237)
 
-# Camera settings
+# 1. Maze settings
+COLS = 10
+ROWS = 10
+
+maze = generate_maze(COLS, ROWS, seed=42)
+wall_models = build_wall_models(maze)
+maze_vertices, maze_triangles = build_maze_mesh(maze)
+
+MAZE_WIDTH = COLS * CELL
+MAZE_DEPTH = ROWS * CELL
+
+# 2. Camera settings
+target = np.array([
+    MAZE_WIDTH / 2,
+    0.5,
+    MAZE_DEPTH / 2
+])
+
 yaw = 45.0
-pitch = 35.0
-distance = 12.0
+pitch = 55.0
+distance = max(MAZE_WIDTH, MAZE_DEPTH) * 1.6
 
 perspective = True
-angle = 0.0
 
-target = np.array([0.0, 0.0, 0.0])
-
-# Different colors for the six cube faces
-CUBE_COLORS = np.repeat([
-    (45, 130, 75),
-    (65, 180, 95),
-    (35, 100, 55),
-    (130, 225, 155),
-    (50, 150, 85),
-    (80, 200, 110)
+# Temporary wall colors
+WALL_COLORS = np.repeat([
+    (145, 140, 125),
+    (160, 155, 140),
+    (100, 100, 90),
+    (195, 190, 175),
+    (130, 125, 115),
+    (155, 150, 135)
 ], 2, axis=0)
 
-# Ground geometry
+# 3. Ground geometry
 FLOOR_VERTICES = np.array([
-    [-5, -1, -5],
-    [ 5, -1, -5],
-    [ 5, -1,  5],
-    [-5, -1,  5]
+    [0, 0, 0],
+    [MAZE_WIDTH, 0, 0],
+    [MAZE_WIDTH, 0, MAZE_DEPTH],
+    [0, 0, MAZE_DEPTH]
 ], dtype=float)
 
 FLOOR_TRIANGLES = np.array([
@@ -62,8 +79,8 @@ FLOOR_TRIANGLES = np.array([
 ])
 
 FLOOR_COLORS = [
-    (80, 100, 85),
-    (80, 100, 85)
+    (65, 130, 55),
+    (65, 130, 55)
 ]
 
 
@@ -85,7 +102,7 @@ while running:
 
     dt = clock.tick(60) / 1000.0
 
-    # 1. Handle input
+    # 4. Handle input
     for event in pygame.event.get():
 
         if event.type == pygame.QUIT:
@@ -100,16 +117,20 @@ while running:
                 perspective = not perspective
 
             if event.key == pygame.K_1:
-                yaw, pitch, distance = 45, 55, 14
+                yaw = 45
+                pitch = 55
+                distance = max(MAZE_WIDTH, MAZE_DEPTH) * 1.6
 
             if event.key == pygame.K_2:
-                yaw, pitch, distance = 90, 10, 12
+                yaw = 90
+                pitch = 15
 
             if event.key == pygame.K_3:
-                yaw, pitch, distance = 180, 25, 7
+                yaw = 0
+                pitch = 85
 
         if event.type == pygame.MOUSEWHEEL:
-            distance -= event.y
+            distance -= event.y * 1.5
 
     keys = pygame.key.get_pressed()
 
@@ -126,17 +147,19 @@ while running:
         pitch -= 60 * dt
 
     if keys[pygame.K_EQUALS] or keys[pygame.K_KP_PLUS]:
-        distance -= 5 * dt
+        distance -= 8 * dt
 
     if keys[pygame.K_MINUS] or keys[pygame.K_KP_MINUS]:
-        distance += 5 * dt
+        distance += 8 * dt
 
     pitch = max(5, min(85, pitch))
-    distance = max(4, min(30, distance))
 
-    angle += dt * 0.5
+    distance = max(
+        4,
+        min(max(MAZE_WIDTH, MAZE_DEPTH) * 3, distance)
+    )
 
-    # 2. Camera and projection
+    # 5. Camera and projection
     eye = get_camera_position()
 
     view = view_matrix(eye, target)
@@ -155,45 +178,10 @@ while running:
 
         mode = "Orthographic"
 
-    # 3. Clear framebuffer and Z-buffer
-    renderer.clear()
+    # 6. Clear buffers
+    renderer.clear(BACKGROUND)
 
-    # 4. Render rotating green cube
-    cube_model = (
-        translation(0, 0, 0)
-        @ rotation_y(angle)
-        @ scale(2, 2, 2)
-    )
-
-    renderer.draw_mesh(
-        CUBE_VERTICES,
-        CUBE_TRIANGLES,
-        cube_model,
-        view,
-        projection,
-        CUBE_COLORS,
-        perspective
-    )
-
-    # 5. Render a second cube to test occlusion
-    second_model = (
-        translation(1.5, 0.1, 1.5)
-        @ scale(2, 2, 2)
-    )
-
-    second_colors = [(190, 110, 65)] * 12
-
-    renderer.draw_mesh(
-        CUBE_VERTICES,
-        CUBE_TRIANGLES,
-        second_model,
-        view,
-        projection,
-        second_colors,
-        perspective
-    )
-
-    # 6. Render the floor
+    # 7. Render the ground
     renderer.draw_mesh(
         FLOOR_VERTICES,
         FLOOR_TRIANGLES,
@@ -204,19 +192,39 @@ while running:
         perspective
     )
 
-    # 7. Display rendered pixels
+    # 8. Render all maze walls
+
+    renderer.draw_mesh(
+    maze_vertices,
+    maze_triangles,
+    np.eye(4),
+    view,
+    projection,
+    np.tile(WALL_COLORS, (len(wall_models), 1)),
+    perspective
+    )
+
+    # 9. Display framebuffer
     renderer.present(screen)
 
-    # 8. Draw HUD
+    # 10. HUD
     labels = [
-        "M5 - Solid Surfaces and Depth Buffer",
+        "M6 - 3D Maze Construction",
         "NumPy Software Renderer | No OpenGL",
+        f"Maze: {COLS} x {ROWS}",
+        f"Walls: {len(wall_models)}",
+        f"Wall triangles: {len(wall_models) * 12}",
         f"Projection: {mode}",
         f"Camera: {np.round(eye, 2)}",
         "P: Projection | 1/2/3: Camera presets",
         "Arrows: Orbit | +/-: Zoom",
         f"FPS: {clock.get_fps():.1f}"
     ]
+
+    # Dark background behind HUD
+    overlay = pygame.Surface((550, 300), pygame.SRCALPHA)
+    overlay.fill((20, 25, 30, 190))
+    screen.blit(overlay, (10, 10))
 
     for i, label in enumerate(labels):
 
