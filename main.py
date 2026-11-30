@@ -3,30 +3,30 @@ import pygame
 import numpy as np
 import math
 
-from geometry import CUBE_VERTICES, CUBE_EDGES
+from geometry import CUBE_VERTICES, CUBE_TRIANGLES
 from transforms import translation, rotation_y, scale
 
 from camera import (
     view_matrix,
     perspective_matrix,
-    orthographic_matrix,
-    project
+    orthographic_matrix
 )
+
+from renderer import Renderer
 
 pygame.init()
 
 WIDTH, HEIGHT = 1100, 750
 
 screen = pygame.display.set_mode((WIDTH, HEIGHT))
-pygame.display.set_caption("Worm's Garden 3D - Milestone 4")
+pygame.display.set_caption("Worm's Garden 3D - Milestone 5")
 
 clock = pygame.time.Clock()
 font = pygame.font.SysFont("Arial", 22)
 
-BACKGROUND = (25, 30, 40)
+renderer = Renderer(WIDTH, HEIGHT)
+
 WHITE = (235, 235, 235)
-GREEN = (80, 220, 130)
-GRID_COLOR = (65, 85, 100)
 
 # Camera settings
 yaw = 45.0
@@ -35,7 +35,36 @@ distance = 12.0
 
 perspective = True
 angle = 0.0
+
 target = np.array([0.0, 0.0, 0.0])
+
+# Different colors for the six cube faces
+CUBE_COLORS = np.repeat([
+    (45, 130, 75),
+    (65, 180, 95),
+    (35, 100, 55),
+    (130, 225, 155),
+    (50, 150, 85),
+    (80, 200, 110)
+], 2, axis=0)
+
+# Ground geometry
+FLOOR_VERTICES = np.array([
+    [-5, -1, -5],
+    [ 5, -1, -5],
+    [ 5, -1,  5],
+    [-5, -1,  5]
+], dtype=float)
+
+FLOOR_TRIANGLES = np.array([
+    [0, 2, 1],
+    [0, 3, 2]
+])
+
+FLOOR_COLORS = [
+    (80, 100, 85),
+    (80, 100, 85)
+]
 
 
 def get_camera_position():
@@ -50,76 +79,13 @@ def get_camera_position():
     ])
 
 
-def draw_edge(a, b, view, projection, color, thickness=1):
-
-    p1 = project(a, view, projection, WIDTH, HEIGHT)
-    p2 = project(b, view, projection, WIDTH, HEIGHT)
-
-    if p1 is not None and p2 is not None:
-
-        pygame.draw.line(
-            screen, color, p1, p2, thickness
-        )
-
-
-def draw_floor(view, projection):
-
-    for i in range(-5, 6):
-
-        draw_edge(
-            [i, -1, -5],
-            [i, -1, 5],
-            view, projection, GRID_COLOR
-        )
-
-        draw_edge(
-            [-5, -1, i],
-            [5, -1, i],
-            view, projection, GRID_COLOR
-        )
-
-
-def draw_cube(view, projection):
-
-    model = (
-        translation(0, 0, 0)
-        @ rotation_y(angle)
-        @ scale(2, 2, 2)
-    )
-
-    vertices = []
-
-    for vertex in CUBE_VERTICES:
-
-        point = model @ np.append(vertex, 1.0)
-
-        vertices.append(point[:3])
-
-    for a, b in CUBE_EDGES:
-
-        draw_edge(
-            vertices[a],
-            vertices[b],
-            view, projection,
-            GREEN, 3
-        )
-
-    for vertex in vertices:
-
-        point = project(
-            vertex, view, projection, WIDTH, HEIGHT
-        )
-
-        if point is not None:
-            pygame.draw.circle(screen, WHITE, point, 4)
-
-
 running = True
 
 while running:
 
     dt = clock.tick(60) / 1000.0
 
+    # 1. Handle input
     for event in pygame.event.get():
 
         if event.type == pygame.QUIT:
@@ -170,6 +136,7 @@ while running:
 
     angle += dt * 0.5
 
+    # 2. Camera and projection
     eye = get_camera_position()
 
     view = view_matrix(eye, target)
@@ -188,17 +155,66 @@ while running:
 
         mode = "Orthographic"
 
-    screen.fill(BACKGROUND)
+    # 3. Clear framebuffer and Z-buffer
+    renderer.clear()
 
-    draw_floor(view, projection)
-    draw_cube(view, projection)
+    # 4. Render rotating green cube
+    cube_model = (
+        translation(0, 0, 0)
+        @ rotation_y(angle)
+        @ scale(2, 2, 2)
+    )
 
+    renderer.draw_mesh(
+        CUBE_VERTICES,
+        CUBE_TRIANGLES,
+        cube_model,
+        view,
+        projection,
+        CUBE_COLORS,
+        perspective
+    )
+
+    # 5. Render a second cube to test occlusion
+    second_model = (
+        translation(1.5, 0.1, 1.5)
+        @ scale(2, 2, 2)
+    )
+
+    second_colors = [(190, 110, 65)] * 12
+
+    renderer.draw_mesh(
+        CUBE_VERTICES,
+        CUBE_TRIANGLES,
+        second_model,
+        view,
+        projection,
+        second_colors,
+        perspective
+    )
+
+    # 6. Render the floor
+    renderer.draw_mesh(
+        FLOOR_VERTICES,
+        FLOOR_TRIANGLES,
+        np.eye(4),
+        view,
+        projection,
+        FLOOR_COLORS,
+        perspective
+    )
+
+    # 7. Display rendered pixels
+    renderer.present(screen)
+
+    # 8. Draw HUD
     labels = [
-        "M4 - Camera and Projections",
+        "M5 - Solid Surfaces and Depth Buffer",
+        "NumPy Software Renderer | No OpenGL",
         f"Projection: {mode}",
         f"Camera: {np.round(eye, 2)}",
-        "P: Toggle projection | 1/2/3: Camera presets",
-        "Arrows: Orbit | +/- or Mouse Wheel: Zoom",
+        "P: Projection | 1/2/3: Camera presets",
+        "Arrows: Orbit | +/-: Zoom",
         f"FPS: {clock.get_fps():.1f}"
     ]
 
