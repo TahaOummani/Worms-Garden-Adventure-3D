@@ -8,7 +8,7 @@ from transforms import translation, rotation_y
 
 class Birds:
 
-    def __init__(self, width, depth):
+    def __init__(self, width, depth, bird_count=6):
 
         rng = random.Random(42)
 
@@ -19,7 +19,7 @@ class Birds:
                 rng.uniform(2.5, 4.0),
                 rng.uniform(0, 6.28)
             )
-            for _ in range(6)
+            for _ in range(bird_count)
         ]
 
         self.triangles = np.array([

@@ -7,7 +7,7 @@ from transforms import CELL
 
 class Hazards:
 
-    def __init__(self, cols, rows):
+    def __init__(self, cols, rows, lake_count=12):
 
         rng = random.Random(25)
 
@@ -19,7 +19,7 @@ class Hazards:
             for col in range(1, cols - 1)
         ]
 
-        for col, row in rng.sample(cells, min(12, len(cells))):
+        for col, row in rng.sample(cells, min(lake_count, len(cells))):
 
             x = (col + 0.5) * CELL
             z = (row + 0.5) * CELL

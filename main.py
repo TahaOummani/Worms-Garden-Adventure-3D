@@ -60,16 +60,37 @@ WHITE = (235, 235, 235)
 BACKGROUND = (135, 194, 237)
 
 # 1. Maze settings
-COLS = 23
-ROWS = 15
+# Progressive level difficulty
+LEVEL_SIZES = {
+    1: (9, 7),
+    2: (13, 9),
+    3: (17, 11),
+    4: (21, 13),
+    5: (23, 15)
+}
+# Lakes, apples, coins, birds
+LEVEL_DIFFICULTY = {
+    1: (6, 6, 15, 3),
+    2: (7, 7, 18, 3),
+    3: (8, 8, 22, 4),
+    4: (10, 10, 26, 5),
+    5: (12, 12, 30, 6)
+}
+
+lake_count, apple_count, coin_count, bird_count = LEVEL_DIFFICULTY[1]
+
+COLS, ROWS = LEVEL_SIZES[1]
 
 maze = generate_maze(COLS, ROWS, seed=42)
 wall_models = build_wall_models(maze)
 maze_vertices, maze_triangles = build_maze_mesh(maze)
 # Player and collision geometry
 worm = Worm(ROWS)
-hazards = Hazards(COLS, ROWS)
-collectibles = Collectibles(COLS, ROWS, hazards)
+hazards = Hazards(COLS, ROWS, lake_count)
+
+collectibles = Collectibles(
+    COLS, ROWS, hazards, apple_count, coin_count
+)
 deaths = 0
 particles = Particles()
 collision_walls = build_wall_boxes(maze)
@@ -78,7 +99,7 @@ follow_camera = True
 
 MAZE_WIDTH = COLS * CELL
 MAZE_DEPTH = ROWS * CELL
-birds = Birds(MAZE_WIDTH, MAZE_DEPTH)
+birds = Birds(MAZE_WIDTH, MAZE_DEPTH, bird_count)
 
 # 2. Camera settings
 target = np.array([
@@ -127,7 +148,8 @@ GRASS_TEXTURE = load_texture("grass.png")
 SHADED_WALL_COLORS = shade_mesh(
     maze_vertices,
     maze_triangles,
-    np.full((len(maze_triangles), 3), 255)
+    #np.full((len(maze_triangles), 3), 255)
+    np.tile([255, 0, 0], (len(maze_triangles), 1))
 )
 
 SHADED_FLOOR_COLORS = shade_mesh(
@@ -270,9 +292,17 @@ while running:
             dt,
             collision_walls
         )
+         # Prevent the worm from leaving the garden
+    worm.position[0] = np.clip(
+        worm.position[0], 0.32, MAZE_WIDTH - 0.32
+    )
+
+    worm.position[2] = np.clip(
+        worm.position[2], 0.32, MAZE_DEPTH - 0.32
+    )
 
         # Water hazard collision
-        if hazards.collision(worm):
+    if hazards.collision(worm):
 
             deaths += 1
             worm = Worm(ROWS)
@@ -323,6 +353,42 @@ while running:
                 previous_score = collectibles.score
 
                 level += 1
+                lake_count, apple_count, coin_count, bird_count = LEVEL_DIFFICULTY[level]
+                # Increase maze difficulty
+                COLS, ROWS = LEVEL_SIZES[level]
+
+                MAZE_WIDTH = COLS * CELL
+                MAZE_DEPTH = ROWS * CELL
+
+                # Rebuild ground geometry
+                FLOOR_VERTICES = np.array([
+                    [0, 0, 0],
+                    [MAZE_WIDTH, 0, 0],
+                    [MAZE_WIDTH, 0, MAZE_DEPTH],
+                    [0, 0, MAZE_DEPTH]
+                ], dtype=float)
+
+                SHADED_FLOOR_COLORS = shade_mesh(
+                    FLOOR_VERTICES,
+                    FLOOR_TRIANGLES,
+                    np.full((len(FLOOR_TRIANGLES), 3), 255)
+                )
+
+                # Update entrance and exit positions
+                start_position = np.array([
+                    CELL / 2,
+                    0,
+                    (ROWS // 2 + 0.5) * CELL
+                ])
+
+                finish_position = np.array([
+                    (COLS - 0.5) * CELL,
+                    0.32,
+                    (ROWS // 2 + 0.5) * CELL
+                ])
+
+                particles = Particles()
+
 
                 # Generate a new maze
                 maze = generate_maze(
@@ -341,23 +407,28 @@ while running:
                 SHADED_WALL_COLORS = shade_mesh(
                     maze_vertices,
                     maze_triangles,
-                    np.full((len(maze_triangles), 3), 255)
+                    np.tile([255, 0, 0], (len(maze_triangles), 1))
                 )
 
+                
                 # Reset player and game objects
                 worm = Worm(ROWS)
 
-                hazards = Hazards(COLS, ROWS)
+                hazards = Hazards(
+                    COLS, ROWS, lake_count
+                )
 
                 collectibles = Collectibles(
-                    COLS, ROWS, hazards
+                    COLS, ROWS, hazards,
+                    apple_count, coin_count
                 )
 
                 collectibles.score = previous_score
 
-                birds = Birds(MAZE_WIDTH, MAZE_DEPTH)
+                birds = Birds(
+                    MAZE_WIDTH, MAZE_DEPTH, bird_count
+                )
 
-                print(f"Level {level} started!")
 
 
     if keys[pygame.K_RIGHT]:
@@ -530,7 +601,7 @@ while running:
         "M10 - Collectibles and Gameplay",
         "NumPy Software Renderer | No OpenGL",
         f"Apples: {collectibles.collected}/4 required",
-        f"Coins: {collectibles.coins_collected}/30",
+        f"Coins: {collectibles.coins_collected}/{coin_count}",
         f"Score: {collectibles.score}",
         f"Time: {(pygame.time.get_ticks() - start_time) / 1000:.1f}s",
         f"Birds: {len(birds.birds)}",

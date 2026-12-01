@@ -133,7 +133,7 @@ def load_sound(filename):
 # 2. Manage collectible apples
 class Collectibles:
 
-    def __init__(self, cols, rows, hazards):
+    def __init__(self, cols, rows, hazards, apple_count=12, coin_count=30):
 
         rng = random.Random(42)
 
@@ -164,7 +164,7 @@ class Collectibles:
 
                 cells.append((x, z))
 
-        for x, z in rng.sample(cells, min(12, len(cells))):
+        for x, z in rng.sample(cells, min(apple_count, len(cells))):
 
             self.apples.append(
                 np.array([x, 0.55, z])
@@ -180,7 +180,7 @@ class Collectibles:
         ]
 
         for x, z in rng.sample(
-            coin_cells, min(30, len(coin_cells))
+            coin_cells, min(coin_count, len(coin_cells))
         ):
 
             self.coins.append(
