@@ -23,10 +23,19 @@ from maze import build_wall_boxes
 from birds import Birds
 from flags import draw_flag
 from extensions import apply_fog, draw_minimap
-
+from particles import Particles
 
 
 pygame.init()
+
+# Background music
+try:
+    pygame.mixer.music.load("assets/MazeSound.mp3")
+    pygame.mixer.music.set_volume(0.25)
+    pygame.mixer.music.play(-1)
+except pygame.error as error:
+    print("Background music unavailable:", error)
+
 
 WIDTH, HEIGHT = 800, 550
 
@@ -62,6 +71,7 @@ worm = Worm(ROWS)
 hazards = Hazards(COLS, ROWS)
 collectibles = Collectibles(COLS, ROWS, hazards)
 deaths = 0
+particles = Particles()
 collision_walls = build_wall_boxes(maze)
 
 follow_camera = True
@@ -170,8 +180,18 @@ while running:
         if event.type == pygame.KEYDOWN:
             if event.key == pygame.K_g:
                 fog_enabled = not fog_enabled
+            
             if event.key == pygame.K_m:
                 minimap_enabled = not minimap_enabled
+
+            if event.key == pygame.K_b:
+                if pygame.mixer.get_init():
+                    if pygame.mixer.music.get_volume() > 0:
+                        pygame.mixer.music.set_volume(0)
+                    else:
+                        pygame.mixer.music.set_volume(0.25)
+
+
 
             if event.key == pygame.K_ESCAPE:
                 running = False
@@ -257,8 +277,27 @@ while running:
             deaths += 1
             worm = Worm(ROWS)
 
-        # Collect apples and coins
-        collectibles.update(worm)
+            # Collect apples and coins
+    old_apples = collectibles.collected
+    old_coins = collectibles.coins_collected
+
+    collectibles.update(worm)
+
+    # Red particles for apples
+    if collectibles.collected > old_apples:
+        particles.emit(
+            worm.position,
+            (255, 40, 40)
+        )
+
+    # Golden particles for coins
+    if collectibles.coins_collected > old_coins:
+        particles.emit(
+            worm.position,
+            (255, 215, 0)
+        )
+
+    particles.update(dt)
 
     
     # Check level completion
@@ -460,6 +499,13 @@ while running:
         finish_position,
         (255, 40, 40),
         pygame.time.get_ticks() / 1000.0
+    )
+        # Render animated collection particles
+    particles.draw(
+        renderer,
+        view,
+        projection,
+        perspective
     )
 
 
