@@ -86,7 +86,10 @@ class Renderer:
         )
 
     # 5. Rasterize a triangle
-    def rasterize(self, triangle, color, perspective=True):
+    def rasterize(
+        self, triangle, color, perspective=True,
+        uv=None, texture=None
+    ):
 
         a, b, c = np.asarray(triangle)
 
@@ -160,27 +163,85 @@ class Renderer:
         # Only draw pixels closer to the camera
         mask = inside & (depth < zregion)
 
+        
+        if not np.any(mask):
+            return
+
         zregion[mask] = depth[mask]
-        cregion[mask] = color
+
+        if texture is None or uv is None:
+
+            cregion[mask] = color
+
+        else:
+
+            uv = np.asarray(uv)
+
+            w0 = wa[mask]
+            w1 = wb[mask]
+            w2 = wc[mask]
+
+            if perspective:
+
+                w0 = w0 / a[2]
+                w1 = w1 / b[2]
+                w2 = w2 / c[2]
+
+                total = w0 + w1 + w2
+
+                w0 /= total
+                w1 /= total
+                w2 /= total
+
+            u = (
+                w0 * uv[0, 0]
+                + w1 * uv[1, 0]
+                + w2 * uv[2, 0]
+            )
+
+            v = (
+                w0 * uv[0, 1]
+                + w1 * uv[1, 1]
+                + w2 * uv[2, 1]
+            )
+
+            th, tw = texture.shape[:2]
+
+            tx = ((u % 1.0) * tw).astype(int)
+            ty = ((v % 1.0) * th).astype(int)
+
+            pixels = texture[ty, tx]
+
+            light = np.asarray(color) / 255.0
+
+            cregion[mask] = np.clip(
+                pixels * light, 0, 255
+            ).astype(np.uint8)
+
 
     # 6. Render a complete mesh
     
     
+   
     def draw_mesh(
         self, vertices, triangles,
         model, view, projection,
-        colors, perspective=True
+        colors, perspective=True,
+        texture=None
     ):
 
         triangles = np.asarray(triangles)
 
-        # 1. Transform all vertices together
         homogeneous = np.column_stack(
             (vertices, np.ones(len(vertices)))
         )
 
+        world_h = (model @ homogeneous.T).T
+
+        world_vertices = world_h[:, :3]
+
         camera_vertices = (
-            view @ model @ homogeneous.T
+            view @ world_h.T
         ).T[:, :3]
 
         all_triangles = camera_vertices[triangles]
@@ -189,7 +250,6 @@ class Renderer:
         b = all_triangles[:, 1]
         c = all_triangles[:, 2]
 
-        # 2. Back-face culling
         normals = np.cross(b - a, c - a)
 
         if perspective:
@@ -206,7 +266,7 @@ class Renderer:
             (facing > 0) & in_front
         )
 
-        # 3. Batch projection
+        # Batch projection
         camera_h = np.column_stack(
             (camera_vertices, np.ones(len(camera_vertices)))
         )
@@ -229,16 +289,43 @@ class Renderer:
 
         projected[:, 2] = camera_vertices[:, 2]
 
-        # 4. Render visible triangles
+        # Generate world-space texture coordinates
+        if texture is not None:
+
+            world_faces = world_vertices[triangles]
+
+            world_normals = np.cross(
+                world_faces[:, 1] - world_faces[:, 0],
+                world_faces[:, 2] - world_faces[:, 0]
+            )
+
+            axes = np.argmax(
+                np.abs(world_normals), axis=1
+            )
+
         for i in visible_indices:
 
             indices = triangles[i]
+
+            uv = None
+
+            if texture is not None:
+
+                face = world_vertices[indices]
+
+                if axes[i] == 1:
+                    uv = face[:, [0, 2]] / 2.0
+
+                elif axes[i] == 0:
+                    uv = face[:, [2, 1]] / 2.0
+
+                else:
+                    uv = face[:, [0, 1]] / 2.0
 
             if np.all(valid[indices]):
 
                 tri = projected[indices]
 
-                # Reject triangles outside the screen
                 if (
                     np.all(tri[:, 0] < 0)
                     or np.all(tri[:, 0] >= self.width)
@@ -250,29 +337,44 @@ class Renderer:
                 self.rasterize(
                     tri,
                     colors[i],
-                    perspective
+                    perspective,
+                    uv,
+                    texture
                 )
 
             else:
 
-                # Clip triangles crossing the near plane
-                clipped = clip_triangle_near(
-                    all_triangles[i]
-                )
+                source = all_triangles[i]
+
+                if uv is not None:
+                    source = np.column_stack(
+                        (source, uv)
+                    )
+
+                clipped = clip_triangle_near(source)
 
                 for tri in clipped:
 
+                    tri = np.asarray(tri)
+
                     points = [
-                        self.project_vertex(v, projection)
+                        self.project_vertex(v[:3], projection)
                         for v in tri
                     ]
+
+                    clipped_uv = (
+                        tri[:, 3:5]
+                        if uv is not None
+                        else None
+                    )
 
                     self.rasterize(
                         points,
                         colors[i],
-                        perspective
+                        perspective,
+                        clipped_uv,
+                        texture
                     )
-
 
     # 7. Display the framebuffer in Pygame
     def present(self, screen):

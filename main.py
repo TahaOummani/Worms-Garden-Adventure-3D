@@ -14,6 +14,8 @@ from camera import (
 )
 
 from renderer import Renderer
+from assets import load_texture
+from lighting import shade_mesh
 
 
 pygame.init()
@@ -21,7 +23,7 @@ pygame.init()
 WIDTH, HEIGHT = 800, 550
 
 screen = pygame.display.set_mode((WIDTH, HEIGHT))
-pygame.display.set_caption("Worm's Garden 3D - Milestone 6")
+pygame.display.set_caption("Worm's Garden 3D - Milestone 7")
 
 clock = pygame.time.Clock()
 font = pygame.font.SysFont("Arial", 16)
@@ -89,6 +91,21 @@ FLOOR_COLORS = [
     (65, 130, 55),
     (65, 130, 55)
 ]
+# Precompute lighting for static geometry
+STONE_TEXTURE = load_texture("stone.png")
+GRASS_TEXTURE = load_texture("grass.png")
+
+SHADED_WALL_COLORS = shade_mesh(
+    maze_vertices,
+    maze_triangles,
+    np.full((len(maze_triangles), 3), 255)
+)
+
+SHADED_FLOOR_COLORS = shade_mesh(
+    FLOOR_VERTICES,
+    FLOOR_TRIANGLES,
+    np.full((len(FLOOR_TRIANGLES), 3), 255)
+)
 
 
 def get_camera_position():
@@ -188,28 +205,32 @@ while running:
     # 6. Clear buffers
     renderer.clear(BACKGROUND)
 
-    # 7. Render the ground
+   
+    # 7. Render textured ground
     renderer.draw_mesh(
         FLOOR_VERTICES,
         FLOOR_TRIANGLES,
         np.eye(4),
         view,
         projection,
-        FLOOR_COLORS,
-        perspective
+        SHADED_FLOOR_COLORS,
+        perspective,
+        texture=GRASS_TEXTURE
     )
 
-    # 8. Render all maze walls
-
+    # 8. Render textured maze walls
     renderer.draw_mesh(
-    maze_vertices,
-    maze_triangles,
-    np.eye(4),
-    view,
-    projection,
-    np.tile(WALL_COLORS, (len(wall_models), 1)),
-    perspective
+        maze_vertices,
+        maze_triangles,
+        np.eye(4),
+        view,
+        projection,
+        SHADED_WALL_COLORS,
+        perspective,
+        texture=STONE_TEXTURE
     )
+
+
 
     # 9. Display framebuffer
     renderer.present(render_surface)
@@ -222,7 +243,7 @@ while running:
 
     # 10. HUD
     labels = [
-        "M6 - 3D Maze Construction",
+        "M7 - Lighting and Textures",
         "NumPy Software Renderer | No OpenGL",
         f"Maze: {COLS} x {ROWS}",
         f"Walls: {len(wall_models)}",
