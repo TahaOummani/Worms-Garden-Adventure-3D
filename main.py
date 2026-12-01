@@ -18,7 +18,11 @@ from assets import load_texture
 from lighting import shade_mesh
 from worm import Worm
 from hazards import Hazards
+from collectibles import Collectibles
 from maze import build_wall_boxes
+from birds import Birds
+from flags import draw_flag
+from extensions import apply_fog, draw_minimap
 
 
 
@@ -27,13 +31,15 @@ pygame.init()
 WIDTH, HEIGHT = 800, 550
 
 screen = pygame.display.set_mode((WIDTH, HEIGHT))
-pygame.display.set_caption("Worm's Garden 3D - Milestone 9")
+pygame.display.set_caption(
+    "Worm's Garden Adventure 3D - Milestone 10"
+)
 
 clock = pygame.time.Clock()
 font = pygame.font.SysFont("Arial", 16)
 
-RENDER_WIDTH = 640      
-RENDER_HEIGHT = 440
+RENDER_WIDTH = 400      
+RENDER_HEIGHT = 275
 
 renderer = Renderer(RENDER_WIDTH, RENDER_HEIGHT)
 
@@ -54,6 +60,7 @@ maze_vertices, maze_triangles = build_maze_mesh(maze)
 # Player and collision geometry
 worm = Worm(ROWS)
 hazards = Hazards(COLS, ROWS)
+collectibles = Collectibles(COLS, ROWS, hazards)
 deaths = 0
 collision_walls = build_wall_boxes(maze)
 
@@ -61,6 +68,7 @@ follow_camera = True
 
 MAZE_WIDTH = COLS * CELL
 MAZE_DEPTH = ROWS * CELL
+birds = Birds(MAZE_WIDTH, MAZE_DEPTH)
 
 # 2. Camera settings
 target = np.array([
@@ -132,7 +140,23 @@ def get_camera_position():
 
 distance = 7.0
 running = True
+start_time = pygame.time.get_ticks()
+level = 1
+MAX_LEVELS = 5
+game_won = False
 
+finish_position = np.array([
+    (COLS - 0.5) * CELL,
+    0.32,
+    (ROWS // 2 + 0.5) * CELL
+])
+start_position = np.array([
+    CELL / 2,
+    0,
+    (ROWS // 2 + 0.5) * CELL
+])
+fog_enabled = False
+minimap_enabled = True
 while running:
 
     dt = clock.tick(60) / 1000.0
@@ -144,6 +168,10 @@ while running:
             running = False
 
         if event.type == pygame.KEYDOWN:
+            if event.key == pygame.K_g:
+                fog_enabled = not fog_enabled
+            if event.key == pygame.K_m:
+                minimap_enabled = not minimap_enabled
 
             if event.key == pygame.K_ESCAPE:
                 running = False
@@ -214,24 +242,84 @@ while running:
         direction += right
 
     
-    worm.update(
-        direction,
-        dt,
-        collision_walls
-    )
+    
+    if not game_won:
 
-    # Water hazard collision
-    if hazards.collision(worm):
+        worm.update(
+            direction,
+            dt,
+            collision_walls
+        )
 
-        deaths += 1
-        worm = Worm(ROWS)
+        # Water hazard collision
+        if hazards.collision(worm):
 
+            deaths += 1
+            worm = Worm(ROWS)
 
+        # Collect apples and coins
+        collectibles.update(worm)
 
+    
+    # Check level completion
+    if not game_won:
 
+        distance_to_finish = np.linalg.norm(
+            worm.position[[0, 2]]
+            - finish_position[[0, 2]]
+        )
 
-    if keys[pygame.K_LEFT]:
-        yaw -= 80 * dt
+        if (
+            collectibles.collected >= 4
+            and distance_to_finish < 0.8
+        ):
+
+            if level >= MAX_LEVELS:
+
+                game_won = True
+
+            else:
+
+                # Preserve accumulated score
+                previous_score = collectibles.score
+
+                level += 1
+
+                # Generate a new maze
+                maze = generate_maze(
+                    COLS, ROWS, seed=42 + level - 1
+                )
+
+                wall_models = build_wall_models(maze)
+
+                maze_vertices, maze_triangles = (
+                    build_maze_mesh(maze)
+                )
+
+                collision_walls = build_wall_boxes(maze)
+
+                # Recalculate wall lighting
+                SHADED_WALL_COLORS = shade_mesh(
+                    maze_vertices,
+                    maze_triangles,
+                    np.full((len(maze_triangles), 3), 255)
+                )
+
+                # Reset player and game objects
+                worm = Worm(ROWS)
+
+                hazards = Hazards(COLS, ROWS)
+
+                collectibles = Collectibles(
+                    COLS, ROWS, hazards
+                )
+
+                collectibles.score = previous_score
+
+                birds = Birds(MAZE_WIDTH, MAZE_DEPTH)
+
+                print(f"Level {level} started!")
+
 
     if keys[pygame.K_RIGHT]:
         yaw += 80 * dt
@@ -328,6 +416,15 @@ while running:
         pygame.time.get_ticks() / 1000.0
     )
 
+        # Render rotating apples
+    collectibles.draw(
+        renderer,
+        view,
+        projection,
+        perspective,
+        pygame.time.get_ticks() / 1000.0
+    )
+
     # Render the player
     worm.draw(
         renderer,
@@ -335,9 +432,41 @@ while running:
         projection,
         perspective
     )
+    birds.draw(
+        renderer,
+        view,
+        projection,
+        perspective,
+        pygame.time.get_ticks() / 1000.0
+    )
+
+    # Blue starting flag
+    draw_flag(
+        renderer,
+        view,
+        projection,
+        perspective,
+        start_position,
+        (30, 100, 255),
+        pygame.time.get_ticks() / 1000.0
+    )
+
+    # Red finishing flag
+    draw_flag(
+        renderer,
+        view,
+        projection,
+        perspective,
+        finish_position,
+        (255, 40, 40),
+        pygame.time.get_ticks() / 1000.0
+    )
+
 
 
     # 9. Display framebuffer
+    if fog_enabled:
+        apply_fog(renderer, BACKGROUND)
     renderer.present(render_surface)
 
     pygame.transform.scale(
@@ -350,11 +479,18 @@ while running:
     
     
     
+    
     labels = [
-        "M9 - Jumping and Hazards",
+        "M10 - Collectibles and Gameplay",
         "NumPy Software Renderer | No OpenGL",
-        f"Maze: {COLS} x {ROWS}",
-        f"Water hazards: {len(hazards.lakes)}",
+        f"Apples: {collectibles.collected}/4 required",
+        f"Coins: {collectibles.coins_collected}/30",
+        f"Score: {collectibles.score}",
+        f"Time: {(pygame.time.get_ticks() - start_time) / 1000:.1f}s",
+        f"Birds: {len(birds.birds)}",
+        f"G: Fog {'ON' if fog_enabled else 'OFF'}",
+        f"Level: {level}/{MAX_LEVELS}",
+        "Goal: Collect 4 apples and reach exit",
         f"Deaths: {deaths}",
         f"Position: {np.round(worm.position, 2)}",
         f"Projection: {mode}",
@@ -369,8 +505,12 @@ while running:
 
 
 
+
     # Dark background behind HUD
-    overlay = pygame.Surface((400, 250), pygame.SRCALPHA)
+    overlay = pygame.Surface(
+        (400, len(labels) * 19 + 20),
+        pygame.SRCALPHA
+    )
     overlay.fill((20, 25, 30, 150))
     screen.blit(overlay, (10, 10))
 
@@ -380,6 +520,43 @@ while running:
 
         screen.blit(text, (20, 20 + i * 19))
 
+    
+    # Victory screen
+    if game_won:
+
+        victory_overlay = pygame.Surface(
+            (WIDTH, HEIGHT), pygame.SRCALPHA
+        )
+
+        victory_overlay.fill((0, 0, 0, 190))
+        screen.blit(victory_overlay, (0, 0))
+
+        big_font = pygame.font.SysFont(
+            "Arial", 48, bold=True
+        )
+
+        messages = [
+            ("YOU WIN!", big_font, (255, 215, 0)),
+            ("All 5 levels completed!", font, WHITE),
+            (f"Final score: {collectibles.score}", font, WHITE),
+            (f"Total deaths: {deaths}", font, WHITE),
+            ("Press ESC to exit", font, WHITE)
+        ]
+
+        for i, (message, fnt, color) in enumerate(messages):
+
+            text = fnt.render(message, True, color)
+
+            rect = text.get_rect(
+                center=(
+                    WIDTH // 2,
+                    HEIGHT // 2 - 100 + i * 50
+                )
+            )
+
+            screen.blit(text, rect)
+    if minimap_enabled:
+        draw_minimap(screen, maze, worm, CELL)
     pygame.display.flip()
 
 pygame.quit()
