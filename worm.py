@@ -65,6 +65,10 @@ class Worm:
 
         self.radius = 0.32
         self.speed = 3.5
+        self.vertical_velocity = 0.0
+        self.gravity = 9.81
+        self.jump_speed = 5.0
+        self.grounded = True
 
         self.position = np.array([
             CELL / 2,
@@ -76,6 +80,14 @@ class Worm:
             self.position.copy()
             for _ in range(5)
         ]
+    
+    def jump(self):
+
+        if self.grounded:
+
+            self.vertical_velocity = self.jump_speed
+            self.grounded = False
+
 
     def update(self, direction, dt, walls):
 
@@ -104,6 +116,21 @@ class Worm:
                     self.radius,
                     walls
                 )
+        
+        # Gravity and vertical movement
+        if not self.grounded:
+
+            self.vertical_velocity -= self.gravity * dt
+
+            self.position[1] += (
+                self.vertical_velocity * dt
+            )
+
+            if self.position[1] <= self.radius:
+
+                self.position[1] = self.radius
+                self.vertical_velocity = 0.0
+                self.grounded = True
 
         # Body segments follow the head
         previous = self.position

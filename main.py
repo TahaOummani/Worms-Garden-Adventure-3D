@@ -17,7 +17,9 @@ from renderer import Renderer
 from assets import load_texture
 from lighting import shade_mesh
 from worm import Worm
+from hazards import Hazards
 from maze import build_wall_boxes
+
 
 
 pygame.init()
@@ -25,7 +27,7 @@ pygame.init()
 WIDTH, HEIGHT = 800, 550
 
 screen = pygame.display.set_mode((WIDTH, HEIGHT))
-pygame.display.set_caption("Worm's Garden 3D - Milestone 7")
+pygame.display.set_caption("Worm's Garden 3D - Milestone 9")
 
 clock = pygame.time.Clock()
 font = pygame.font.SysFont("Arial", 16)
@@ -51,6 +53,8 @@ wall_models = build_wall_models(maze)
 maze_vertices, maze_triangles = build_maze_mesh(maze)
 # Player and collision geometry
 worm = Worm(ROWS)
+hazards = Hazards(COLS, ROWS)
+deaths = 0
 collision_walls = build_wall_boxes(maze)
 
 follow_camera = True
@@ -143,6 +147,8 @@ while running:
 
             if event.key == pygame.K_ESCAPE:
                 running = False
+            if event.key == pygame.K_SPACE:
+                worm.jump()
 
             if event.key == pygame.K_p:
                 perspective = not perspective
@@ -207,11 +213,19 @@ while running:
     if keys[pygame.K_d]:
         direction += right
 
+    
     worm.update(
         direction,
         dt,
         collision_walls
     )
+
+    # Water hazard collision
+    if hazards.collision(worm):
+
+        deaths += 1
+        worm = Worm(ROWS)
+
 
 
 
@@ -304,6 +318,16 @@ while running:
         texture=STONE_TEXTURE
     )
 
+    
+    # Render animated water hazards
+    hazards.draw(
+        renderer,
+        view,
+        projection,
+        perspective,
+        pygame.time.get_ticks() / 1000.0
+    )
+
     # Render the player
     worm.draw(
         renderer,
@@ -311,6 +335,7 @@ while running:
         projection,
         perspective
     )
+
 
     # 9. Display framebuffer
     renderer.present(render_surface)
@@ -323,18 +348,25 @@ while running:
 
     # 10. HUD
     
+    
+    
     labels = [
-        "M8 - Worm Movement and Collision",
+        "M9 - Jumping and Hazards",
         "NumPy Software Renderer | No OpenGL",
         f"Maze: {COLS} x {ROWS}",
+        f"Water hazards: {len(hazards.lakes)}",
+        f"Deaths: {deaths}",
         f"Position: {np.round(worm.position, 2)}",
         f"Projection: {mode}",
         f"Camera: {'Follow' if follow_camera else 'Orbit'}",
-        "WASD: Move worm",
+        "ZQSD / WASD: Move worm",
+        "SPACE: Jump over water",
         "C: Camera mode | P: Projection",
         "Arrows: Orbit | +/-: Zoom",
         f"FPS: {clock.get_fps():.1f}"
     ]
+
+
 
 
     # Dark background behind HUD
