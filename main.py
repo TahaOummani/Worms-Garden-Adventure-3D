@@ -16,6 +16,8 @@ from camera import (
 from renderer import Renderer
 from assets import load_texture
 from lighting import shade_mesh
+from worm import Worm
+from maze import build_wall_boxes
 
 
 pygame.init()
@@ -47,6 +49,11 @@ ROWS = 15
 maze = generate_maze(COLS, ROWS, seed=42)
 wall_models = build_wall_models(maze)
 maze_vertices, maze_triangles = build_maze_mesh(maze)
+# Player and collision geometry
+worm = Worm(ROWS)
+collision_walls = build_wall_boxes(maze)
+
+follow_camera = True
 
 MAZE_WIDTH = COLS * CELL
 MAZE_DEPTH = ROWS * CELL
@@ -119,7 +126,7 @@ def get_camera_position():
         distance * math.cos(pitch_rad) * math.cos(yaw_rad)
     ])
 
-
+distance = 7.0
 running = True
 
 while running:
@@ -139,6 +146,16 @@ while running:
 
             if event.key == pygame.K_p:
                 perspective = not perspective
+            if event.key == pygame.K_c:
+                follow_camera = not follow_camera
+
+                if follow_camera:
+                    distance = 7.0
+                    pitch = 55.0
+                else:
+                    distance = max(
+                        MAZE_WIDTH, MAZE_DEPTH
+                    ) * 1.6
 
             if event.key == pygame.K_1:
                 yaw = 45
@@ -157,6 +174,47 @@ while running:
             distance -= event.y * 1.5
 
     keys = pygame.key.get_pressed()
+
+    # Worm movement
+    
+    
+    # Camera-relative worm movement (AZERTY + QWERTY)
+    yaw_rad = math.radians(yaw)
+
+    forward = np.array([
+        -math.sin(yaw_rad),
+        0.0,
+        -math.cos(yaw_rad)
+    ])
+
+    right = np.array([
+        -math.cos(yaw_rad),
+        0.0,
+        math.sin(yaw_rad)
+    ])
+
+    direction = np.zeros(3, dtype=float)
+
+    if keys[pygame.K_z] or keys[pygame.K_w]:
+        direction += forward
+
+    if keys[pygame.K_s]:
+        direction -= forward
+
+    if keys[pygame.K_q] or keys[pygame.K_a]:
+        direction -= right
+
+    if keys[pygame.K_d]:
+        direction += right
+
+    worm.update(
+        direction,
+        dt,
+        collision_walls
+    )
+
+
+
 
     if keys[pygame.K_LEFT]:
         yaw -= 80 * dt
@@ -184,7 +242,23 @@ while running:
     )
 
     # 5. Camera and projection
+    
+    # 5. Camera and projection
+    if follow_camera:
+
+        target = worm.position.copy()
+        target[1] = 0.5
+
+    else:
+
+        target = np.array([
+            MAZE_WIDTH / 2,
+            0.5,
+            MAZE_DEPTH / 2
+        ])
+
     eye = get_camera_position()
+
 
     view = view_matrix(eye, target)
 
@@ -230,7 +304,13 @@ while running:
         texture=STONE_TEXTURE
     )
 
-
+    # Render the player
+    worm.draw(
+        renderer,
+        view,
+        projection,
+        perspective
+    )
 
     # 9. Display framebuffer
     renderer.present(render_surface)
@@ -242,18 +322,20 @@ while running:
     )
 
     # 10. HUD
+    
     labels = [
-        "M7 - Lighting and Textures",
+        "M8 - Worm Movement and Collision",
         "NumPy Software Renderer | No OpenGL",
         f"Maze: {COLS} x {ROWS}",
-        f"Walls: {len(wall_models)}",
-        f"Wall triangles: {len(wall_models) * 12}",
+        f"Position: {np.round(worm.position, 2)}",
         f"Projection: {mode}",
-        f"Camera: {np.round(eye, 2)}",
-        "P: Projection | 1/2/3: Camera presets",
+        f"Camera: {'Follow' if follow_camera else 'Orbit'}",
+        "WASD: Move worm",
+        "C: Camera mode | P: Projection",
         "Arrows: Orbit | +/-: Zoom",
         f"FPS: {clock.get_fps():.1f}"
     ]
+
 
     # Dark background behind HUD
     overlay = pygame.Surface((400, 250), pygame.SRCALPHA)
