@@ -71,6 +71,6 @@ Complete all five levels to win.
 
 ## Author
 
-Taha Salah Edine Oummani
+Taha Salah Edine Oummani 
 Computer Science Engineering
 University of Miskolc

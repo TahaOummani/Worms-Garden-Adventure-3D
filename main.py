@@ -189,6 +189,8 @@ start_position = np.array([
 ])
 fog_enabled = False
 minimap_enabled = True
+
+hud_enabled = True
 while running:
 
     dt = clock.tick(60) / 1000.0
@@ -200,6 +202,9 @@ while running:
             running = False
 
         if event.type == pygame.KEYDOWN:
+            if event.key == pygame.K_h:
+                hud_enabled = not hud_enabled
+                print("HUD:", hud_enabled)
             if event.key == pygame.K_g:
                 fog_enabled = not fog_enabled
             
@@ -593,10 +598,6 @@ while running:
     )
 
     # 10. HUD
-    
-    
-    
-    
     labels = [
         "M10 - Collectibles and Gameplay",
         "NumPy Software Renderer | No OpenGL",
@@ -616,28 +617,25 @@ while running:
         "SPACE: Jump over water",
         "C: Camera mode | P: Projection",
         "Arrows: Orbit | +/-: Zoom",
+        "H: Hide/Show HUD",
         f"FPS: {clock.get_fps():.1f}"
     ]
 
+    if hud_enabled:
+        overlay = pygame.Surface(
+            (400, len(labels) * 19 + 20),
+            pygame.SRCALPHA
+        )
+        overlay.fill((20, 25, 30, 150))
+        screen.blit(overlay, (10, 10))
+
+        for i, label in enumerate(labels):
+            text = font.render(label, True, WHITE)
+            screen.blit(text, (20, 20 + i * 19))
 
 
 
 
-    # Dark background behind HUD
-    overlay = pygame.Surface(
-        (400, len(labels) * 19 + 20),
-        pygame.SRCALPHA
-    )
-    overlay.fill((20, 25, 30, 150))
-    screen.blit(overlay, (10, 10))
-
-    for i, label in enumerate(labels):
-
-        text = font.render(label, True, WHITE)
-
-        screen.blit(text, (20, 20 + i * 19))
-
-    
     # Victory screen
     if game_won:
 

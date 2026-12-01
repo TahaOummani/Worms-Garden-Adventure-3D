@@ -4,6 +4,7 @@ import math
 
 from transforms import CELL, translation, scale
 from physics import move_player
+#from geometry import CUBE_VERTICES, CUBE_TRIANGLES
 
 
 def create_sphere(stacks=6, slices=8):
@@ -183,3 +184,12 @@ class Worm:
                 colors,
                 perspective
             )
+            #renderer.draw_mesh(
+            #CUBE_VERTICES,
+            #CUBE_TRIANGLES,
+            #model,
+            #view,
+            #projection,
+            #np.tile(colors[0], (len(CUBE_TRIANGLES), 1)),
+            #perspective
+            #)
